@@ -1,4 +1,10 @@
+# 비밀·로컬 데이터
 .env
+data/
+
+# 가상환경·빌드 산출물
 .venv/
 __pycache__/
-data/
+*.egg-info/
+build/
+dist/

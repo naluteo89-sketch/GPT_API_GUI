@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gptchat"
+version = "0.2.0"
+description = "GPT API 기반 ChatGPT 스타일 챗봇 (이미지 생성·편집, 장기 메모리, 대화 이어쓰기)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    # OpenAI 공식 SDK - Responses API, image_generation 도구, 함수 도구
+    "openai>=3.66,<4",
+    # 웹 서버 (fastapi 는 0.x 마이너 버전에서도 호환성 변경이 있어 좁게 고정)
+    "fastapi>=0.165.1,<0.166",
+    "uvicorn>=0.52,<1",
+    # 요청 모델 (코드에서 직접 import)
+    "pydantic>=2,<3",
+    # .env 설정 로드
+    "python-dotenv>=1.2.2,<2",
+]
+
+[project.scripts]
+gptchat = "gptchat.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+gptchat = ["static/*"]

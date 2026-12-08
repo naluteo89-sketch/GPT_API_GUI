@@ -69,6 +69,7 @@
   .note{display:inline-block;font-size:12.5px;color:#9fd8c3;background:#173328;border:1px solid #23523f;padding:3px 10px;border-radius:999px;margin:4px 6px 0 0}
   .err{color:#ff8a8a;font-size:13.5px;margin-top:6px}
   .actions{display:flex;gap:4px;margin-top:6px;flex-wrap:wrap}
+  .user-actions{margin-top:0}
   .actions button{font-size:12.5px;color:var(--muted);padding:4px 8px;border-radius:6px}
   .actions button:hover{background:var(--hover);color:var(--text)}
   .cursor::after{content:"▍";animation:blink 1s steps(1) infinite;color:var(--muted)}
@@ -127,7 +128,7 @@
     <div class="conv-list" id="convList"></div>
     <div class="side-foot">
       <button id="memoryBtn">🧠 메모리 관리</button>
-      <button id="settingsBtn">⚙️ 시스템 프롬프트</button>
+      <button id="settingsBtn">🎭 페르소나 설정</button>
       <button id="exportBtn">💾 현재 대화 내보내기 (.md)</button>
     </div>
   </aside>
@@ -167,11 +168,11 @@
   </main>
 </div>
 
-<!-- 시스템 프롬프트 -->
+<!-- 페르소나 (시스템 프롬프트) -->
 <div class="modal" id="sysModal">
   <div class="card">
-    <h3>시스템 프롬프트</h3>
-    <div class="sub">챗봇의 역할·말투를 지정합니다. 모든 대화에 적용됩니다.</div>
+    <h3>🎭 페르소나</h3>
+    <div class="sub">챗봇의 역할·말투·전문 분야를 정합니다 (시스템 프롬프트). 모든 대화에 적용됩니다.</div>
     <textarea id="sysInput"></textarea>
     <div class="btns">
       <button id="sysReset">기본값</button>
@@ -312,6 +313,13 @@ function msgEl(m, isLast){
   if(m.role === "user"){
     if(m.images?.length) el.appendChild(imgsEl(m.images));
     if(m.content){ const b = document.createElement("div"); b.className = "bubble"; b.textContent = m.content; el.appendChild(b); }
+    // 사용자 메시지: 복사 / 다시 보내기 (첨부 이미지 포함)
+    const ua = document.createElement("div");
+    ua.className = "actions user-actions";
+    ua.innerHTML = `${m.content ? '<button data-a="copy">복사</button>' : ""}<button data-a="resend">↻ 다시 보내기</button>`;
+    ua.querySelector('[data-a="copy"]')?.addEventListener("click", e => copyText(m.content, e.target));
+    ua.querySelector('[data-a="resend"]').onclick = () => send({ text: m.content || "", images: m.images || [] });
+    el.appendChild(ua);
     return el;
   }
   const content = document.createElement("div");
@@ -366,7 +374,7 @@ async function send(opts = {}){
   if(controller){ controller.abort(); return; }            // 생성 중이면 중지
   const regenerate = !!opts.regenerate;
   const text = opts.text ?? $("#input").value.trim();
-  const images = opts.text !== undefined || regenerate ? [] : [...attachments];
+  const images = opts.images ?? (opts.text !== undefined || regenerate ? [] : [...attachments]);
   if(!regenerate && !text && !images.length) return;
 
   if(regenerate){
