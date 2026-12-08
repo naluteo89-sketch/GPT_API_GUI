@@ -238,6 +238,17 @@
           <option value="1024x1536">세로 1024×1536</option>
         </select>
       </label>
+      <label title="추론 노력: 높을수록 더 깊이 생각하지만 느리고 추론 토큰(비용)이 늘어납니다. 모델마다 지원 단계가 다를 수 있습니다.">노력
+        <select id="effortSel">
+          <option value="">기본 (모델 기본값)</option>
+          <option value="none">없음 · none</option>
+          <option value="low">낮음 · low</option>
+          <option value="medium">보통 · medium</option>
+          <option value="high">높음 · high</option>
+          <option value="xhigh">매우 높음 · xhigh</option>
+          <option value="max">최대 · max</option>
+        </select>
+      </label>
       <label class="toggle" title="켜면 대화에서 알게 된 정보를 기억하고 모든 대화에 활용합니다">
         <input type="checkbox" id="memToggle"> 🧠 메모리
       </label>
@@ -439,6 +450,7 @@ async function init(){
   fillSelect("#modelSel", cfg.models, pref.get("model", cfg.default_model), cfg.default_model);
   fillSelect("#imgModelSel", cfg.image_models, pref.get("imageModel", cfg.default_image_model), cfg.default_image_model);
   $("#imgSizeSel").value = pref.get("imageSize", "auto");
+  $("#effortSel").value = pref.get("effort", cfg.default_reasoning || "");
   $("#memToggle").checked = pref.get("useMemory", true);
   if(pref.get("sideCollapsed", false) && innerWidth > 800) $("#side").classList.add("collapsed");
   await loadConvs();
@@ -643,7 +655,7 @@ function msgEl(m, isLast){
   acts.className = "actions";
   acts.innerHTML = (m.content ? `<button data-a="copy">복사</button><button data-a="speak" title="소리 내어 읽기">🔊 읽기</button>` : "") +
     (isLast ? `<button data-a="regen">↻ 다시 생성</button><button data-a="cont">➜ 이어서 작성</button>` : "") +
-    (m.meta?.model ? `<span class="meta">${esc(m.meta.model)}</span>` : "") +
+    (m.meta?.model ? `<span class="meta">${esc(m.meta.model)}${m.meta.effort ? " · 노력 " + esc(m.meta.effort) : ""}</span>` : "") +
     (m.meta?.usage ? `<span class="meta" title="${esc(usageTitle(m.meta.usage))}">📊 입력 ${fmtN(m.meta.usage.input)} · 출력 ${fmtN(m.meta.usage.output)}${m.meta.usage.cost != null ? " · " + fmtCost(m.meta.usage.cost) : ""}</span>` : "") +
     (m.created ? `<span class="meta">${fmtTime(m.created)}</span>` : "");
   acts.querySelector('[data-a="copy"]')?.addEventListener("click", e => copyText(m.content, e.target));
@@ -775,7 +787,8 @@ async function send(opts = {}){
         image_model: $("#imgModelSel").value,
         image_size: $("#imgSizeSel").value,
         system: currentSystem(),
-        use_memory: $("#memToggle").checked
+        use_memory: $("#memToggle").checked,
+        reasoning_effort: $("#effortSel").value || null
       })
     });
     if(!res.ok) throw new Error(`서버 오류 ${res.status}: ${await res.text()}`);
@@ -933,6 +946,7 @@ $("#menuBtn").onclick = toggleSidebar;
 $("#modelSel").onchange = e => { pref.set("model", e.target.value); scheduleEstimate(200); };
 $("#imgModelSel").onchange = e => { pref.set("imageModel", e.target.value); scheduleEstimate(200); };
 $("#imgSizeSel").onchange = e => { pref.set("imageSize", e.target.value); scheduleEstimate(200); };
+$("#effortSel").onchange = e => pref.set("effort", e.target.value);
 $("#memToggle").onchange = e => { pref.set("useMemory", e.target.checked); scheduleEstimate(200); };
 
 /* ================= 모달 공통 ================= */

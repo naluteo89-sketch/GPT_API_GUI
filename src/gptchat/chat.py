@@ -212,7 +212,8 @@ async def estimate_input(*, conv_id: str | None, text: str, images: list[str], m
 # ---------------------------------------------------------------- 채팅 실행
 def start_chat(*, conv_id: str | None, text: str, images: list[str], model: str | None,
                image_model: str | None, image_size: str, system: str | None,
-               use_memory: bool, regenerate: bool, edit_from: int | None = None) -> AsyncIterator[str]:
+               use_memory: bool, regenerate: bool, edit_from: int | None = None,
+               reasoning_effort: str | None = None) -> AsyncIterator[str]:
     """요청을 DB 에 반영하고 NDJSON 스트림 생성기를 돌려준다. 잘못된 요청은 ValueError."""
     now = time.time()
     if not (conv_id and storage.get_conversation(conv_id)):
@@ -245,6 +246,8 @@ def start_chat(*, conv_id: str | None, text: str, images: list[str], model: str 
     model = model or config.DEFAULT_MODEL
     instructions = build_instructions(system or config.DEFAULT_SYSTEM, use_memory)
     tools = build_tools(image_model or config.DEFAULT_IMAGE_MODEL, image_size, use_memory)
+    effort = (reasoning_effort or config.DEFAULT_REASONING or "").lower()
+    effort = effort if effort in config.REASONING_EFFORTS else ""
 
     async def generate():
         client = get_client()
@@ -264,6 +267,8 @@ def start_chat(*, conv_id: str | None, text: str, images: list[str], model: str 
                     params["instructions"] = instructions
                 if prev:
                     params["previous_response_id"] = prev
+                if effort:  # 추론 노력: none | low | medium | high | xhigh | max
+                    params["reasoning"] = {"effort": effort}
                 try:
                     stream = await client.responses.create(**params)
                 except APIStatusError as e:
@@ -342,6 +347,8 @@ def start_chat(*, conv_id: str | None, text: str, images: list[str], model: str 
         finally:  # 중지·오류가 나도 받은 부분과 오류 내용은 저장 (화면을 다시 불러와도 보이도록)
             if text_out or images_out or error:
                 meta = {"notes": notes, "model": model}
+                if effort:
+                    meta["effort"] = effort
                 if any(usage.values()):
                     meta["usage"] = usage_meta()
                 if error:

@@ -33,7 +33,13 @@ DEFAULT_SYSTEM = os.getenv(
     "SYSTEM_PROMPT",
     "당신은 친절하고 유능한 AI 어시스턴트입니다. 사용자가 쓰는 언어로 답하고, 필요하면 마크다운을 사용하세요.",
 )
-MAX_HISTORY = int(os.getenv("MAX_HISTORY", "40"))  # 맥락 복원 시 보낼 최대 메시지 수
+MAX_HISTORY = int(os.getenv("MAX_HISTORY", "40"))
+
+# 추론 노력 (Responses API reasoning.effort). 빈 값이면 보내지 않아 모델 기본값(보통 medium)을 씀
+REASONING_EFFORTS = ["none", "low", "medium", "high", "xhigh", "max"]
+DEFAULT_REASONING = os.getenv("REASONING_EFFORT", "").strip().lower()
+if DEFAULT_REASONING not in REASONING_EFFORTS:
+    DEFAULT_REASONING = ""  # 맥락 복원 시 보낼 최대 메시지 수
 
 # 모델 단가 (USD / 1M 토큰, 입력/출력) - 예상 비용 표시용. .env 의 MODEL_PRICES 로 덮어쓰기
 #   예) MODEL_PRICES=gpt-6-luna=0.10/0.50,gpt-6.2-sol=2/10

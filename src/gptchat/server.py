@@ -35,6 +35,7 @@ class ChatRequest(BaseModel):
     use_memory: bool = True
     regenerate: bool = False
     edit_from: int | None = None    # 이 메시지부터 지우고 수정한 내용으로 다시 보냄
+    reasoning_effort: str | None = None  # none | low | medium | high | xhigh | max (빈 값: 모델 기본)
 
 
 # ---------------------------------------------------------------- 화면·설정
@@ -49,6 +50,7 @@ async def get_config():
         "models": await chat.available_models(), "default_model": config.DEFAULT_MODEL,
         "image_models": config.IMAGE_MODELS, "default_image_model": config.DEFAULT_IMAGE_MODEL,
         "default_system": config.DEFAULT_SYSTEM,
+        "reasoning_efforts": config.REASONING_EFFORTS, "default_reasoning": config.DEFAULT_REASONING,
     }
 
 
@@ -135,6 +137,7 @@ async def post_chat(req: ChatRequest):
             conv_id=req.conv_id, text=req.text, images=req.images, model=req.model,
             image_model=req.image_model, image_size=req.image_size, system=req.system,
             use_memory=req.use_memory, regenerate=req.regenerate, edit_from=req.edit_from,
+            reasoning_effort=req.reasoning_effort,
         )
     except ValueError as e:
         raise HTTPException(400, str(e))
