@@ -112,12 +112,14 @@ def build_tools(image_model: str, image_size: str, use_memory: bool) -> list[dic
 
 
 def user_item(text: str, images: list[str], with_images: bool = True) -> dict:
+    """images: 저장된 /images/... 경로 또는 data URL"""
     content = []
     if text:
         content.append({"type": "input_text", "text": text})
     for u in images:
         if with_images:
-            content.append({"type": "input_image", "image_url": storage.to_data_url(u)})
+            url = u if u.startswith("data:") else storage.to_data_url(u)
+            content.append({"type": "input_image", "image_url": url})
         else:
             content.append({"type": "input_text", "text": "[이미지 첨부됨]"})
     return {"role": "user", "content": content or [{"type": "input_text", "text": "(빈 메시지)"}]}
@@ -145,15 +147,80 @@ def emit(kind: str, **kw) -> str:
     return json.dumps({"t": kind, **kw}, ensure_ascii=False) + "\n"
 
 
+# ---------------------------------------------------------------- 토큰 사용량
+def add_usage(total: dict, usage) -> None:
+    """ResponseUsage(input_tokens, output_tokens, input_tokens_details.cached_tokens,
+    output_tokens_details.reasoning_tokens) 를 누적한다. 도구 호출로 여러 번 요청하면 모두 합산."""
+    if not usage:
+        return
+    total["input"] += usage.input_tokens or 0
+    total["output"] += usage.output_tokens or 0
+    total["cached"] += getattr(getattr(usage, "input_tokens_details", None), "cached_tokens", 0) or 0
+    total["reasoning"] += getattr(getattr(usage, "output_tokens_details", None), "reasoning_tokens", 0) or 0
+
+
+def approx_tokens(text: str) -> int:
+    """API 계산이 불가할 때의 어림값: 영문 약 4자/토큰, 한글 등은 약 1.5자/토큰."""
+    ascii_n = sum(1 for ch in text if ord(ch) < 128)
+    return round(ascii_n / 4 + (len(text) - ascii_n) / 1.5)
+
+
+def _conversation_context(conv_id: str | None) -> tuple[str | None, int | None, dict | None]:
+    """(직전 response_id, 마지막 메시지 id, 직전 답변 usage)"""
+    if not (conv_id and storage.get_conversation(conv_id)):
+        return None, None, None
+    last = storage.q("SELECT id FROM messages WHERE conv_id=? ORDER BY id DESC LIMIT 1", (conv_id,), one=True)
+    prev = storage.q("SELECT response_id, meta FROM messages WHERE conv_id=? AND role='assistant' "
+                     "ORDER BY id DESC LIMIT 1", (conv_id,), one=True)
+    usage = json.loads(prev["meta"] or "{}").get("usage") if prev else None
+    return (prev["response_id"] if prev else None), (last["id"] if last else None), usage
+
+
+async def estimate_input(*, conv_id: str | None, text: str, images: list[str], model: str | None,
+                         image_model: str | None, image_size: str, system: str | None,
+                         use_memory: bool) -> dict:
+    """다음 요청의 입력 토큰 예측. responses.input_tokens.count 로 정확히 계산하고, 실패하면 어림값."""
+    model = model or config.DEFAULT_MODEL
+    instructions = build_instructions(system or config.DEFAULT_SYSTEM, use_memory)
+    tools = build_tools(image_model or config.DEFAULT_IMAGE_MODEL, image_size, use_memory)
+    prev, last_id, last_usage = _conversation_context(conv_id)
+    new_item = user_item(text.strip(), images)
+
+    params = {"model": model, "instructions": instructions, "tools": tools}
+    if prev:
+        params.update(previous_response_id=prev, input=[new_item])
+    elif last_id:  # 이전 맥락이 없거나 끊김 → 기록 전체
+        params["input"] = history_items(conv_id, last_id) + [new_item]
+    else:
+        params["input"] = [new_item]
+
+    try:
+        count = await get_client().responses.input_tokens.count(**params)
+        tokens, method = count.input_tokens, "api"
+    except Exception as e:
+        print(f"[안내] 토큰 계산 API 실패, 어림값 사용: {e}")
+        ctx = (last_usage["input"] + last_usage["output"]) if (prev and last_usage) else 0
+        tokens = ctx + approx_tokens(instructions) + approx_tokens(text) + 1000 * len(images)
+        method = "approx"
+    price = config.price_of(model)
+    return {
+        "input_tokens": tokens, "method": method, "model": model,
+        "cost": config.cost_usd(model, tokens), "price": list(price) if price else None,
+    }
+
+
 # ---------------------------------------------------------------- 채팅 실행
 def start_chat(*, conv_id: str | None, text: str, images: list[str], model: str | None,
                image_model: str | None, image_size: str, system: str | None,
-               use_memory: bool, regenerate: bool) -> AsyncIterator[str]:
+               use_memory: bool, regenerate: bool, edit_from: int | None = None) -> AsyncIterator[str]:
     """요청을 DB 에 반영하고 NDJSON 스트림 생성기를 돌려준다. 잘못된 요청은 ValueError."""
     now = time.time()
     if not (conv_id and storage.get_conversation(conv_id)):
         title = (text.strip().splitlines() or ["이미지"])[0][:30] or "이미지"
         conv_id = storage.create_conversation(title)
+
+    if edit_from and not regenerate:  # 메시지 수정: 해당 메시지부터 지우고 새로 보냄
+        storage.delete_messages_from(conv_id, edit_from)
 
     if regenerate:
         last_user = storage.q("SELECT * FROM messages WHERE conv_id=? AND role='user' ORDER BY id DESC LIMIT 1",
@@ -183,6 +250,10 @@ def start_chat(*, conv_id: str | None, text: str, images: list[str], model: str 
         client = get_client()
         yield emit("conv", id=conv_id)
         text_out, images_out, notes, resp_id, error, msg_id = "", [], [], None, None, None
+        usage = {"input": 0, "output": 0, "cached": 0, "reasoning": 0}
+
+        def usage_meta() -> dict:
+            return {**usage, "cost": config.cost_usd(model, usage["input"], usage["output"])}
         prev = prev_id
         inp = [user_item(text, images)] if (prev or not has_prior) else history_items(conv_id, user_id)
         fallback_used = False
@@ -233,11 +304,14 @@ def start_chat(*, conv_id: str | None, text: str, images: list[str], model: str 
                             calls.append(item)
                     elif t == "response.completed":
                         resp_id = ev.response.id
+                        add_usage(usage, getattr(ev.response, "usage", None))
                     elif t == "response.incomplete":
                         resp_id = ev.response.id
+                        add_usage(usage, getattr(ev.response, "usage", None))
                         reason = getattr(ev.response.incomplete_details, "reason", None) or "알 수 없음"
                         yield emit("status", d=f"답변이 중간에 끝났습니다 (사유: {reason}). '이어서 작성'을 눌러 주세요.")
                     elif t == "response.failed":
+                        add_usage(usage, getattr(ev.response, "usage", None))
                         raise RuntimeError(getattr(ev.response.error, "message", None) or "응답 생성 실패")
                     elif t == "error":  # ResponseErrorEvent: code / message / param (최상위)
                         nested = getattr(ev, "error", None)
@@ -256,6 +330,7 @@ def start_chat(*, conv_id: str | None, text: str, images: list[str], model: str 
                     outputs.append({"type": "function_call_output", "call_id": c.call_id,
                                     "output": json.dumps(result, ensure_ascii=False)})
                 prev, inp = resp_id, outputs
+            yield emit("usage", **usage_meta())
             if not text_out and not images_out:
                 raise RuntimeError("모델 응답이 비어 있습니다 (텍스트·이미지 없음).")
         except Exception as e:
@@ -267,6 +342,8 @@ def start_chat(*, conv_id: str | None, text: str, images: list[str], model: str 
         finally:  # 중지·오류가 나도 받은 부분과 오류 내용은 저장 (화면을 다시 불러와도 보이도록)
             if text_out or images_out or error:
                 meta = {"notes": notes, "model": model}
+                if any(usage.values()):
+                    meta["usage"] = usage_meta()
                 if error:
                     meta["error"] = error
                 msg_id = storage.ins(

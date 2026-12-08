@@ -35,6 +35,40 @@ DEFAULT_SYSTEM = os.getenv(
 )
 MAX_HISTORY = int(os.getenv("MAX_HISTORY", "40"))  # 맥락 복원 시 보낼 최대 메시지 수
 
+# 모델 단가 (USD / 1M 토큰, 입력/출력) - 예상 비용 표시용. .env 의 MODEL_PRICES 로 덮어쓰기
+#   예) MODEL_PRICES=gpt-6-luna=0.10/0.50,gpt-6.2-sol=2/10
+DEFAULT_PRICES = {
+    "gpt-6-luna": (0.10, 0.50),
+    "gpt-6.1-terra": (1.0, 5.0),
+    "gpt-6.2-sol": (2.0, 10.0),
+    "gpt-6.2-astra": (8.0, 40.0),
+}
+
+
+def _parse_prices(raw: str) -> dict[str, tuple[float, float]]:
+    prices = dict(DEFAULT_PRICES)
+    for part in raw.split(","):
+        try:
+            name, val = part.strip().split("=", 1)
+            i, o = val.split("/")
+            prices[name.strip()] = (float(i), float(o))
+        except ValueError:
+            continue
+    return prices
+
+
+MODEL_PRICES = _parse_prices(os.getenv("MODEL_PRICES", ""))
+
+
+def price_of(model: str) -> tuple[float, float] | None:
+    return MODEL_PRICES.get(model)
+
+
+def cost_usd(model: str, input_tokens: int, output_tokens: int = 0) -> float | None:
+    p = price_of(model)
+    return None if p is None else (input_tokens * p[0] + output_tokens * p[1]) / 1_000_000
+
+
 HOST = os.getenv("HOST", "127.0.0.1")
 PORT = int(os.getenv("PORT", "8000"))
 

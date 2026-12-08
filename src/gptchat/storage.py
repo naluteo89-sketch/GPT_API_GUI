@@ -37,7 +37,16 @@ def _conn() -> sqlite3.Connection:
         _db = sqlite3.connect(config.DATA_DIR / "chat.db", check_same_thread=False)
         _db.row_factory = sqlite3.Row
         _db.executescript(SCHEMA)
+        _migrate(_db)
     return _db
+
+
+def _migrate(db: sqlite3.Connection) -> None:
+    """예전 버전 DB 에 새 칼럼을 추가한다 (기존 데이터 유지)."""
+    cols = {r[1] for r in db.execute("PRAGMA table_info(conversations)")}
+    if "pinned" not in cols:
+        db.execute("ALTER TABLE conversations ADD COLUMN pinned INTEGER DEFAULT 0")
+        db.commit()
 
 
 def q(sql: str, args: tuple = (), one: bool = False):
@@ -58,8 +67,17 @@ def ins(sql: str, args: tuple) -> int:
 
 
 # ---------------------------------------------------------------- 대화
-def list_conversations() -> list[dict]:
-    return [dict(r) for r in q("SELECT id, title, updated FROM conversations ORDER BY updated DESC")]
+def list_conversations(query: str = "") -> list[dict]:
+    """대화 목록 (고정 먼저, 최근 순). query 가 있으면 제목·메시지 내용에서 검색."""
+    base = "SELECT c.id, c.title, c.updated, COALESCE(c.pinned, 0) AS pinned FROM conversations c"
+    order = " ORDER BY pinned DESC, c.updated DESC"
+    query = query.strip()
+    if not query:
+        return [dict(r) for r in q(base + order)]
+    like = "%" + query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+    sql = (base + " WHERE c.title LIKE ? ESCAPE '\\' OR EXISTS (SELECT 1 FROM messages m "
+           "WHERE m.conv_id = c.id AND m.content LIKE ? ESCAPE '\\')" + order)
+    return [dict(r) for r in q(sql, (like, like))]
 
 
 def get_conversation(conv_id: str):
@@ -76,6 +94,15 @@ def rename_conversation(conv_id: str, title: str) -> None:
     q("UPDATE conversations SET title=? WHERE id=?", (title.strip()[:80] or "새 채팅", conv_id))
 
 
+def pin_conversation(conv_id: str, pinned: bool) -> None:
+    q("UPDATE conversations SET pinned=? WHERE id=?", (1 if pinned else 0, conv_id))
+
+
+def delete_messages_from(conv_id: str, message_id: int) -> None:
+    """메시지 수정 후 다시 보내기: 해당 메시지와 그 뒤를 모두 지운다."""
+    q("DELETE FROM messages WHERE conv_id=? AND id>=?", (conv_id, message_id))
+
+
 def touch_conversation(conv_id: str) -> None:
     q("UPDATE conversations SET updated=? WHERE id=?", (time.time(), conv_id))
 
@@ -89,6 +116,7 @@ def msg_dict(r) -> dict:
     return {
         "id": r["id"], "role": r["role"], "content": r["content"] or "",
         "images": json.loads(r["images"] or "[]"), "meta": json.loads(r["meta"] or "{}"),
+        "created": r["created"],
     }
 
 

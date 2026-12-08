@@ -15,8 +15,9 @@ app = FastAPI(title="GPT Chat", version=__version__)
 
 
 # ---------------------------------------------------------------- 요청 모델
-class TitleBody(BaseModel):
-    title: str
+class ConvPatch(BaseModel):
+    title: str | None = None
+    pinned: bool | None = None
 
 
 class MemoryBody(BaseModel):
@@ -33,6 +34,7 @@ class ChatRequest(BaseModel):
     system: str | None = None
     use_memory: bool = True
     regenerate: bool = False
+    edit_from: int | None = None    # 이 메시지부터 지우고 수정한 내용으로 다시 보냄
 
 
 # ---------------------------------------------------------------- 화면·설정
@@ -52,8 +54,8 @@ async def get_config():
 
 # ---------------------------------------------------------------- 대화
 @app.get("/api/conversations")
-async def list_convs():
-    return storage.list_conversations()
+async def list_convs(q: str = ""):
+    return storage.list_conversations(q)
 
 
 @app.get("/api/conversations/{conv_id}")
@@ -65,8 +67,11 @@ async def get_conv(conv_id: str):
 
 
 @app.patch("/api/conversations/{conv_id}")
-async def rename_conv(conv_id: str, body: TitleBody):
-    storage.rename_conversation(conv_id, body.title)
+async def patch_conv(conv_id: str, body: ConvPatch):
+    if body.title is not None:
+        storage.rename_conversation(conv_id, body.title)
+    if body.pinned is not None:
+        storage.pin_conversation(conv_id, body.pinned)
     return {"ok": True}
 
 
@@ -101,6 +106,27 @@ async def clear_memories():
     return {"ok": True}
 
 
+# ---------------------------------------------------------------- 토큰 예측
+class EstimateRequest(BaseModel):
+    conv_id: str | None = None
+    text: str = ""
+    images: list[str] = []          # data URL 또는 /images/... 경로
+    model: str | None = None
+    image_model: str | None = None
+    image_size: str = "auto"
+    system: str | None = None
+    use_memory: bool = True
+
+
+@app.post("/api/estimate")
+async def post_estimate(req: EstimateRequest):
+    return await chat.estimate_input(
+        conv_id=req.conv_id, text=req.text, images=req.images, model=req.model,
+        image_model=req.image_model, image_size=req.image_size, system=req.system,
+        use_memory=req.use_memory,
+    )
+
+
 # ---------------------------------------------------------------- 채팅 (NDJSON 스트리밍)
 @app.post("/api/chat")
 async def post_chat(req: ChatRequest):
@@ -108,7 +134,7 @@ async def post_chat(req: ChatRequest):
         gen = chat.start_chat(
             conv_id=req.conv_id, text=req.text, images=req.images, model=req.model,
             image_model=req.image_model, image_size=req.image_size, system=req.system,
-            use_memory=req.use_memory, regenerate=req.regenerate,
+            use_memory=req.use_memory, regenerate=req.regenerate, edit_from=req.edit_from,
         )
     except ValueError as e:
         raise HTTPException(400, str(e))

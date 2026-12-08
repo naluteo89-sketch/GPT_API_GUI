@@ -4,109 +4,190 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GPT Chat</title>
-<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/styles/github-dark.min.css">
+<script>
+  // 화면이 그려지기 전에 테마·글자 크기를 적용해 깜빡임을 막는다
+  (function(){
+    try{
+      var t = JSON.parse(localStorage.getItem("gpt.theme") || '"system"');
+      var dark = t === "system" ? matchMedia("(prefers-color-scheme: dark)").matches : t === "dark";
+      document.documentElement.dataset.theme = dark ? "dark" : "light";
+      document.documentElement.style.setProperty("--fs", JSON.parse(localStorage.getItem("gpt.fontSize") || "15") + "px");
+    }catch(e){ document.documentElement.dataset.theme = "dark"; }
+  })();
+</script>
+<link rel="stylesheet" id="hljsDark" href="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/styles/github-dark.min.css">
+<link rel="stylesheet" id="hljsLight" href="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/styles/github.min.css" disabled>
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/highlight.js@11.9.0/lib/highlight.min.js"></script>
 <style>
-  :root{
-    --bg:#212121; --side:#171717; --panel:#2f2f2f; --border:#3a3a3a;
-    --text:#ececec; --muted:#9b9b9b; --accent:#10a37f; --hover:#2a2a2a;
+  /* ================= 테마 변수 ================= */
+  :root, [data-theme="dark"]{
+    --bg:#212121; --side:#171717; --panel:#2f2f2f; --border:#3a3a3a; --card:#262626;
+    --text:#ececec; --muted:#9b9b9b; --accent:#10a37f; --hover:#2a2a2a; --conv-fg:#d0d0d0;
+    --code-bg:#0d0d0d; --inline-code:#3a3a3a; --input-bg:#1e1e1e; --link:#7ab7ff;
+    --note-fg:#9fd8c3; --note-bg:#173328; --note-bd:#23523f; --danger:#ff8a8a; --approx:#e7c27a;
+    --header-bd:#2a2a2a; --overlay:rgba(0,0,0,.6); --shadow:0 4px 18px rgba(0,0,0,.35);
+    color-scheme:dark;
+  }
+  [data-theme="light"]{
+    --bg:#ffffff; --side:#f7f7f8; --panel:#f0f0f1; --border:#dddddf; --card:#f7f7f8;
+    --text:#1f1f1f; --muted:#6b6b6b; --accent:#10a37f; --hover:#e9e9eb; --conv-fg:#2b2b2b;
+    --code-bg:#f6f8fa; --inline-code:#ebebed; --input-bg:#ffffff; --link:#1a6fd1;
+    --note-fg:#0f6b4f; --note-bg:#e6f6ef; --note-bd:#b5e3cf; --danger:#d93838; --approx:#a86e00;
+    --header-bd:#ececee; --overlay:rgba(0,0,0,.35); --shadow:0 4px 18px rgba(0,0,0,.12);
+    color-scheme:light;
   }
   *{box-sizing:border-box}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--text);
-    font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;font-size:15px}
+    font-family:"Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;font-size:var(--fs,15px)}
+  body{transition:background .2s,color .2s}
   button{font:inherit;color:inherit;cursor:pointer;border:0;background:none}
   .app{display:flex;height:100vh}
 
-  /* 사이드바 */
+  /* ================= 사이드바 ================= */
   aside{width:260px;background:var(--side);display:flex;flex-direction:column;padding:10px;gap:8px;flex-shrink:0}
+  aside.collapsed{display:none}
   .new-btn{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:10px;border:1px solid var(--border)}
   .new-btn:hover{background:var(--hover)}
-  .conv-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:2px;margin-top:6px}
-  .conv{display:flex;align-items:center;padding:9px 10px;border-radius:8px;cursor:pointer;color:#d0d0d0;font-size:14px}
+  .search{width:100%;background:var(--input-bg);border:1px solid var(--border);border-radius:9px;padding:8px 10px;color:var(--text);font:inherit;font-size:13.5px;outline:0}
+  .search:focus{border-color:var(--accent)}
+  .conv-list{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:2px}
+  .group{font-size:11.5px;color:var(--muted);padding:10px 10px 4px;font-weight:600}
+  .conv{display:flex;align-items:center;padding:8px 10px;border-radius:8px;cursor:pointer;color:var(--conv-fg);font-size:14px}
   .conv:hover{background:var(--hover)} .conv.active{background:var(--panel)}
   .conv span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
-  .conv .ic{opacity:0;color:var(--muted);padding:0 3px;font-size:13px} .conv:hover .ic{opacity:1}
-  .conv .ic:hover{color:var(--text)} .conv .del:hover{color:#ff6b6b}
-  .side-foot{border-top:1px solid var(--border);padding-top:8px;display:flex;flex-direction:column;gap:4px}
-  .side-foot button{text-align:left;padding:8px 10px;border-radius:8px;color:#cfcfcf}
-  .side-foot button:hover{background:var(--hover)}
+  .conv .ic{opacity:0;color:var(--muted);padding:0 3px;font-size:12.5px} .conv:hover .ic,.conv .ic.on{opacity:1}
+  .conv .ic:hover{color:var(--text)} .conv .del:hover{color:var(--danger)}
+  .empty-list{color:var(--muted);font-size:13px;padding:12px 10px}
+  .side-foot{border-top:1px solid var(--border);padding-top:8px;display:flex;flex-direction:column;gap:3px}
+  .side-foot > button{text-align:left;padding:8px 10px;border-radius:8px;color:var(--conv-fg)}
+  .side-foot > button:hover{background:var(--hover)}
 
-  /* 헤더 */
+  /* 테마·옵션 선택 버튼 묶음 */
+  .seg{display:flex;background:var(--panel);border-radius:10px;padding:3px;gap:2px}
+  .seg button{flex:1;padding:6px 4px;border-radius:8px;font-size:12.5px;color:var(--muted);white-space:nowrap}
+  .seg button:hover{color:var(--text)}
+  .seg button.on{background:var(--bg);color:var(--text);box-shadow:var(--shadow)}
+  aside .seg{margin-top:6px}
+
+  /* ================= 헤더 ================= */
   main{flex:1;display:flex;flex-direction:column;min-width:0}
-  header{min-height:52px;display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 16px;border-bottom:1px solid #2a2a2a}
+  header{min-height:52px;display:flex;align-items:center;flex-wrap:wrap;gap:8px;padding:8px 16px;border-bottom:1px solid var(--header-bd)}
   header label{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:5px}
   select{background:transparent;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:5px 8px;font-size:13px}
-  select option{background:var(--panel)}
-  .toggle{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:5px 10px;cursor:pointer;user-select:none}
+  select option{background:var(--panel);color:var(--text)}
+  .toggle,.chip{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--text);border:1px solid var(--border);border-radius:8px;padding:5px 10px;cursor:pointer;user-select:none}
+  .chip:hover{background:var(--hover)}
   .toggle input{accent-color:var(--accent)}
-  .menu-btn{display:none;font-size:20px}
+  .menu-btn{font-size:18px;color:var(--muted);padding:2px 6px;border-radius:6px} .menu-btn:hover{background:var(--hover);color:var(--text)}
 
-  /* 채팅 */
+  /* ================= 채팅 ================= */
   #chat{flex:1;overflow-y:auto}
   .inner{max-width:800px;margin:0 auto;padding:24px 20px 40px}
   .empty{height:60vh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:var(--muted);text-align:center}
   .empty h1{color:var(--text);font-weight:600;font-size:28px;margin:0}
+  .empty .tips{font-size:12.5px;margin-top:6px}
+  .empty kbd,.kbd{font-family:inherit;font-size:11.5px;border:1px solid var(--border);border-bottom-width:2px;border-radius:5px;padding:1px 6px;background:var(--card);color:var(--text)}
   .msg{margin:22px 0;line-height:1.7}
   .msg.user{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
   .msg.user .bubble{background:var(--panel);padding:10px 16px;border-radius:18px;max-width:75%;white-space:pre-wrap;word-break:break-word}
+  .edit-box{width:min(100%,640px);display:flex;flex-direction:column;gap:8px}
+  .edit-box textarea{width:100%;min-height:90px;background:var(--input-bg);color:var(--text);border:1px solid var(--accent);border-radius:14px;padding:10px 14px;font:inherit;resize:vertical;outline:0}
+  .edit-box .row-btns{display:flex;justify-content:flex-end;gap:6px}
+  .edit-box button{padding:6px 14px;border-radius:8px;border:1px solid var(--border);font-size:13px}
+  .edit-box .primary{background:var(--accent);border-color:var(--accent);color:#fff}
   .content{word-break:break-word}
   .content p{margin:0 0 .8em} .content p:last-child{margin-bottom:0}
-  .content pre{background:#0d0d0d;border-radius:10px;overflow:hidden;position:relative;margin:.8em 0}
-  .content pre code{display:block;padding:14px 16px;overflow-x:auto;font-size:13.5px;font-family:Consolas,"D2Coding",monospace}
-  .content :not(pre)>code{background:#3a3a3a;padding:2px 6px;border-radius:5px;font-size:.9em}
+  .content pre{background:var(--code-bg);border:1px solid var(--border);border-radius:10px;overflow:hidden;position:relative;margin:.8em 0}
+  .content pre code{display:block;padding:14px 16px;overflow-x:auto;font-size:13.5px;font-family:Consolas,"D2Coding",monospace;background:transparent}
+  .content :not(pre)>code{background:var(--inline-code);padding:2px 6px;border-radius:5px;font-size:.9em}
   .content table{border-collapse:collapse;margin:.8em 0}
   .content th,.content td{border:1px solid var(--border);padding:6px 10px}
-  .content a{color:#7ab7ff}
-  .copy-code{position:absolute;top:6px;right:8px;font-size:12px;color:var(--muted);background:#2a2a2a;padding:3px 8px;border-radius:6px}
+  .content a{color:var(--link)}
+  .content blockquote{border-left:3px solid var(--border);margin:.6em 0;padding:0 12px;color:var(--muted)}
+  .copy-code{position:absolute;top:6px;right:8px;font-size:12px;color:var(--muted);background:var(--card);border:1px solid var(--border);padding:2px 8px;border-radius:6px}
   .imgs{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
   .msg.user .imgs{justify-content:flex-end;margin:0}
-  .imgs img{max-width:min(420px,100%);max-height:420px;border-radius:12px;cursor:zoom-in;display:block;background:#111}
+  .imgs img{max-width:min(420px,100%);max-height:420px;border-radius:12px;cursor:zoom-in;display:block;background:var(--card)}
   .msg.user .imgs img{max-width:200px;max-height:200px}
   .imgs img.partial{filter:blur(2px);opacity:.85;cursor:default}
   .status{color:var(--muted);font-size:13.5px;margin:6px 0}
-  .note{display:inline-block;font-size:12.5px;color:#9fd8c3;background:#173328;border:1px solid #23523f;padding:3px 10px;border-radius:999px;margin:4px 6px 0 0}
-  .err{color:#ff8a8a;font-size:13.5px;margin-top:6px}
-  .actions{display:flex;gap:4px;margin-top:6px;flex-wrap:wrap}
+  .note{display:inline-block;font-size:12.5px;color:var(--note-fg);background:var(--note-bg);border:1px solid var(--note-bd);padding:3px 10px;border-radius:999px;margin:4px 6px 0 0}
+  .err{color:var(--danger);font-size:13.5px;margin-top:6px}
+  .actions{display:flex;gap:2px;margin-top:6px;flex-wrap:wrap;align-items:center}
   .user-actions{margin-top:0}
   .actions button{font-size:12.5px;color:var(--muted);padding:4px 8px;border-radius:6px}
-  .actions button:hover{background:var(--hover);color:var(--text)}
+  .actions button:hover:not(:disabled){background:var(--hover);color:var(--text)}
+  .actions button.on{color:var(--accent)}
+  .actions .meta{font-size:12px;color:var(--muted);padding:4px 6px;cursor:default}
   .cursor::after{content:"▍";animation:blink 1s steps(1) infinite;color:var(--muted)}
   @keyframes blink{50%{opacity:0}}
 
-  /* 입력창 */
-  .composer{padding:0 20px 18px}
-  .box{max-width:800px;margin:0 auto;background:var(--panel);border-radius:24px;padding:8px 10px;border:1px solid transparent}
+  /* ================= 입력창 ================= */
+  .composer{padding:0 20px 18px;position:relative}
+  .to-bottom{position:absolute;left:50%;top:-46px;transform:translateX(-50%);width:36px;height:36px;border-radius:50%;
+    background:var(--bg);border:1px solid var(--border);box-shadow:var(--shadow);color:var(--text);font-size:16px;display:none;z-index:2}
+  .to-bottom.show{display:block}
+  .compose-row{max-width:1040px;margin:0 auto;display:flex;gap:12px;align-items:stretch}
+  .box{flex:1;min-width:0;background:var(--panel);border-radius:24px;padding:8px 10px;border:1px solid transparent;align-self:flex-end}
   .box.drag{border-color:var(--accent)}
   .attach-list{display:flex;gap:8px;flex-wrap:wrap;padding:4px 6px}
   .attach-list:empty{display:none}
   .att{position:relative}
   .att img{width:64px;height:64px;object-fit:cover;border-radius:10px;display:block}
   .att button{position:absolute;top:-6px;right:-6px;width:20px;height:20px;border-radius:50%;background:#000;color:#fff;font-size:11px;border:1px solid #555}
-  .row{display:flex;align-items:flex-end;gap:6px}
-  .icon-btn{width:36px;height:36px;border-radius:50%;font-size:18px;color:var(--muted);flex-shrink:0}
+  .row{display:flex;align-items:flex-end;gap:4px}
+  .icon-btn{width:36px;height:36px;border-radius:50%;font-size:17px;color:var(--muted);flex-shrink:0}
   .icon-btn:hover{background:var(--hover);color:var(--text)}
+  .icon-btn.rec{background:#e5484d;color:#fff;animation:pulse 1.2s infinite}
+  @keyframes pulse{50%{opacity:.6}}
   textarea#input{flex:1;background:transparent;border:0;outline:0;resize:none;color:var(--text);font:inherit;line-height:1.5;max-height:200px;padding:7px 4px}
-  .send{width:36px;height:36px;border-radius:50%;background:var(--text);color:#000;font-size:16px;flex-shrink:0}
+  .send{width:36px;height:36px;border-radius:50%;background:var(--text);color:var(--bg);font-size:16px;flex-shrink:0}
   .hint{text-align:center;color:var(--muted);font-size:12px;margin-top:8px}
 
-  /* 모달 */
-  .modal{position:fixed;inset:0;background:rgba(0,0,0,.6);display:none;align-items:center;justify-content:center;z-index:10}
+  /* 토큰 예측치 칸 */
+  .meter{width:228px;flex-shrink:0;background:var(--card);border:1px solid var(--border);border-radius:14px;padding:9px 12px;font-size:12.5px;line-height:1.55}
+  .meter .m-title{color:var(--muted);font-size:12px;margin-bottom:3px;display:flex;justify-content:space-between}
+  .meter .m-row{display:flex;justify-content:space-between;gap:8px}
+  .meter .m-row b{font-weight:600;font-variant-numeric:tabular-nums}
+  .meter .m-sub{color:var(--muted);font-size:11.5px;text-align:right;margin-bottom:3px}
+  .meter .m-sep{border-top:1px solid var(--border);margin:5px 0}
+  .meter .approx{color:var(--approx)}
+  @media (max-width:900px){ .compose-row{flex-direction:column} .meter{width:auto} }
+
+  /* ================= 모달 ================= */
+  .modal{position:fixed;inset:0;background:var(--overlay);display:none;align-items:center;justify-content:center;z-index:10}
   .modal.open{display:flex}
-  .card{background:var(--panel);border-radius:14px;padding:22px;width:min(600px,92vw);max-height:85vh;display:flex;flex-direction:column}
+  .card{background:var(--bg);border:1px solid var(--border);box-shadow:var(--shadow);border-radius:14px;padding:22px;width:min(600px,92vw);max-height:85vh;display:flex;flex-direction:column;overflow-y:auto}
   .card h3{margin:0 0 6px} .card .sub{color:var(--muted);font-size:13px;margin-bottom:12px}
-  .card textarea,.card input[type=text]{width:100%;background:#1e1e1e;border:1px solid var(--border);border-radius:10px;padding:10px;color:var(--text);font:inherit}
+  .card textarea,.card input[type=text]{width:100%;background:var(--input-bg);border:1px solid var(--border);border-radius:10px;padding:10px;color:var(--text);font:inherit}
   .card textarea{min-height:150px;resize:vertical}
-  .btns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+  .card select{width:100%;padding:8px 10px;font-size:14px}
+  .btns{display:flex;justify-content:flex-end;gap:8px;margin-top:14px;flex-wrap:wrap}
   .btns button{padding:8px 16px;border-radius:8px;border:1px solid var(--border)}
+  .btns button:hover{background:var(--hover)}
   .btns .primary{background:var(--accent);border-color:var(--accent);color:#fff}
-  .btns .danger{color:#ff8a8a;margin-right:auto}
+  .btns .primary:hover{background:var(--accent);filter:brightness(1.08)}
+  .btns .danger{color:var(--danger);margin-right:auto}
+  .preset-row{display:flex;gap:8px;margin-bottom:10px}
+  .preset-row select{flex:1}
+  .preset-row button{padding:0 12px;border-radius:8px;border:1px solid var(--border);font-size:13px;white-space:nowrap}
+  .preset-row button:hover{background:var(--hover)}
+  .set-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:1px solid var(--border)}
+  .set-row:last-child{border-bottom:0}
+  .set-row .lbl{font-size:14px} .set-row .lbl small{display:block;color:var(--muted);font-size:12px}
+  .set-row .seg{min-width:260px}
+  .set-row .btn{padding:6px 12px;border-radius:8px;border:1px solid var(--border);font-size:13px}
+  .set-row .btn:hover{background:var(--hover)}
   .mem-list{overflow-y:auto;display:flex;flex-direction:column;gap:6px;margin-bottom:12px;min-height:60px}
-  .mem{display:flex;gap:10px;align-items:flex-start;background:#262626;border-radius:10px;padding:9px 12px;font-size:14px}
+  .mem{display:flex;gap:10px;align-items:flex-start;background:var(--card);border-radius:10px;padding:9px 12px;font-size:14px}
   .mem span{flex:1} .mem small{color:var(--muted)}
-  .mem button{color:var(--muted)} .mem button:hover{color:#ff6b6b}
+  .mem button{color:var(--muted)} .mem button:hover{color:var(--danger)}
   .add-row{display:flex;gap:8px} .add-row button{padding:0 14px;border-radius:8px;background:var(--accent);color:#fff}
+  .keys{width:100%;border-collapse:collapse;font-size:14px}
+  .keys td{padding:7px 4px;border-bottom:1px solid var(--border)}
+  .keys td:last-child{text-align:right;white-space:nowrap}
 
   /* 이미지 크게 보기 */
   .lightbox{position:fixed;inset:0;background:rgba(0,0,0,.9);display:none;align-items:center;justify-content:center;flex-direction:column;gap:12px;z-index:20}
@@ -114,28 +195,39 @@
   .lightbox img{max-width:92vw;max-height:84vh;border-radius:8px}
   .lightbox a{color:#fff;background:#333;padding:6px 14px;border-radius:8px;text-decoration:none;font-size:14px}
 
+  /* 알림 */
+  .toast{position:fixed;left:50%;bottom:28px;transform:translateX(-50%) translateY(20px);background:var(--text);color:var(--bg);
+    padding:8px 16px;border-radius:10px;font-size:13.5px;opacity:0;pointer-events:none;transition:all .2s;z-index:30}
+  .toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
   @media (max-width:800px){
-    aside{position:fixed;left:-270px;top:0;bottom:0;z-index:5;transition:left .2s}
-    aside.open{left:0}
-    .menu-btn{display:block}
+    aside{position:fixed;left:-270px;top:0;bottom:0;z-index:5;transition:left .2s;display:flex!important}
+    aside.open{left:0;box-shadow:var(--shadow)}
   }
 </style>
 </head>
 <body>
 <div class="app">
   <aside id="side">
-    <button class="new-btn" id="newBtn">＋ 새 채팅</button>
+    <button class="new-btn" id="newBtn" title="새 채팅 (Ctrl+Shift+O)">＋ 새 채팅</button>
+    <input class="search" id="convSearch" type="search" placeholder="🔍 대화 검색 (Ctrl+K)" autocomplete="off">
     <div class="conv-list" id="convList"></div>
     <div class="side-foot">
       <button id="memoryBtn">🧠 메모리 관리</button>
-      <button id="settingsBtn">🎭 페르소나 설정</button>
-      <button id="exportBtn">💾 현재 대화 내보내기 (.md)</button>
+      <button id="personaBtn">🎭 페르소나 설정</button>
+      <button id="settingsBtn">⚙️ 설정 · 내보내기</button>
+      <button id="keysBtn">⌨️ 단축키 <span class="kbd" style="margin-left:4px">Ctrl+/</span></button>
+      <div class="seg theme-seg" role="group" aria-label="테마">
+        <button data-theme-set="dark" title="다크 모드">🌙 다크</button>
+        <button data-theme-set="light" title="화이트 모드">☀️ 화이트</button>
+        <button data-theme-set="system" title="운영체제 설정을 따름">💻 시스템</button>
+      </div>
     </div>
   </aside>
 
   <main>
     <header>
-      <button class="menu-btn" id="menuBtn">☰</button>
+      <button class="menu-btn" id="menuBtn" title="사이드바 열기/닫기 (Ctrl+Shift+S)">☰</button>
       <label>모델 <select id="modelSel"></select></label>
       <label>이미지 <select id="imgModelSel"></select></label>
       <label>크기
@@ -149,18 +241,33 @@
       <label class="toggle" title="켜면 대화에서 알게 된 정보를 기억하고 모든 대화에 활용합니다">
         <input type="checkbox" id="memToggle"> 🧠 메모리
       </label>
+      <button class="chip" id="personaChip" title="페르소나 변경">🎭 <span id="personaName">기본</span></button>
     </header>
 
     <div id="chat"><div class="inner" id="inner"></div></div>
 
     <div class="composer">
-      <div class="box" id="box">
-        <div class="attach-list" id="attachList"></div>
-        <div class="row">
-          <button class="icon-btn" id="attachBtn" title="이미지 첨부 (붙여넣기·드래그도 가능)">📎</button>
-          <input type="file" id="fileInput" accept="image/*" multiple hidden>
-          <textarea id="input" rows="1" placeholder="메시지 입력 · 사진을 올리고 '배경을 바다로 바꿔줘'처럼 편집 요청 가능 (Shift+Enter 줄바꿈)"></textarea>
-          <button class="send" id="sendBtn" title="전송">↑</button>
+      <button class="to-bottom" id="toBottom" title="맨 아래로">↓</button>
+      <div class="compose-row">
+        <div class="box" id="box">
+          <div class="attach-list" id="attachList"></div>
+          <div class="row">
+            <button class="icon-btn" id="attachBtn" title="이미지 첨부 (붙여넣기·드래그도 가능)">📎</button>
+            <input type="file" id="fileInput" accept="image/*" multiple hidden>
+            <textarea id="input" rows="1"></textarea>
+            <button class="icon-btn" id="micBtn" title="음성 입력" hidden>🎤</button>
+            <button class="send" id="sendBtn" title="전송">↑</button>
+          </div>
+        </div>
+        <div class="meter" id="meter" title="입력 토큰은 OpenAI 토큰 계산 API로 계산합니다. 비용은 모델 단가 기준 예상치이며 캐시 할인·이미지 생성 요금은 포함하지 않습니다.">
+          <div class="m-title"><span>📊 토큰 예측치</span><span id="mMethod"></span></div>
+          <div class="m-row"><span>다음 입력</span><b id="mNext">-</b></div>
+          <div class="m-sub" id="mNextSub">&nbsp;</div>
+          <div class="m-sep"></div>
+          <div class="m-row"><span>마지막 응답</span><b id="mLast">-</b></div>
+          <div class="m-sub" id="mLastSub">&nbsp;</div>
+          <div class="m-row"><span>이 대화 누적</span><b id="mTotal">-</b></div>
+          <div class="m-sub" id="mTotalSub">&nbsp;</div>
         </div>
       </div>
       <div class="hint">AI의 답변은 틀릴 수 있습니다. 중요한 정보는 확인하세요.</div>
@@ -172,12 +279,17 @@
 <div class="modal" id="sysModal">
   <div class="card">
     <h3>🎭 페르소나</h3>
-    <div class="sub">챗봇의 역할·말투·전문 분야를 정합니다 (시스템 프롬프트). 모든 대화에 적용됩니다.</div>
+    <div class="sub">챗봇의 역할·말투·전문 분야를 정합니다 (시스템 프롬프트). 프리셋으로 저장해 두고 바꿔 쓸 수 있습니다.</div>
+    <div class="preset-row">
+      <select id="personaSel"></select>
+      <button id="personaSaveAs">＋ 프리셋으로 저장</button>
+      <button id="personaDel" title="선택한 내 프리셋 삭제">삭제</button>
+    </div>
     <textarea id="sysInput"></textarea>
     <div class="btns">
       <button id="sysReset">기본값</button>
       <button data-close>취소</button>
-      <button class="primary" id="sysSave">저장</button>
+      <button class="primary" id="sysSave">적용</button>
     </div>
   </div>
 </div>
@@ -199,10 +311,66 @@
   </div>
 </div>
 
+<!-- 설정 -->
+<div class="modal" id="setModal">
+  <div class="card">
+    <h3>⚙️ 설정</h3>
+    <div class="sub">이 브라우저에만 저장됩니다.</div>
+    <div class="set-row">
+      <div class="lbl">테마<small>Ctrl+Shift+L 로 순서대로 바꾸기</small></div>
+      <div class="seg theme-seg">
+        <button data-theme-set="dark">🌙 다크</button><button data-theme-set="light">☀️ 화이트</button><button data-theme-set="system">💻 시스템</button>
+      </div>
+    </div>
+    <div class="set-row">
+      <div class="lbl">글자 크기</div>
+      <div class="seg" id="fontSeg">
+        <button data-fs="14">작게</button><button data-fs="15">보통</button><button data-fs="17">크게</button><button data-fs="19">아주 크게</button>
+      </div>
+    </div>
+    <div class="set-row">
+      <div class="lbl">전송 키<small>나머지 조합은 줄바꿈</small></div>
+      <div class="seg" id="sendSeg">
+        <button data-send="enter">Enter</button><button data-send="ctrl">Ctrl+Enter</button>
+      </div>
+    </div>
+    <div class="set-row">
+      <div class="lbl">현재 대화 내보내기</div>
+      <div style="display:flex;gap:6px"><button class="btn" id="exportMd">Markdown (.md)</button><button class="btn" id="exportJson">JSON (.json)</button></div>
+    </div>
+    <div class="btns"><button data-close>닫기</button></div>
+  </div>
+</div>
+
+<!-- 단축키 -->
+<div class="modal" id="keysModal">
+  <div class="card">
+    <h3>⌨️ 키보드 단축키</h3>
+    <div class="sub">Mac 에서는 Ctrl 대신 ⌘ 를 씁니다.</div>
+    <table class="keys">
+      <tr><td>새 채팅</td><td><span class="kbd">Ctrl+Shift+O</span></td></tr>
+      <tr><td>대화 검색</td><td><span class="kbd">Ctrl+K</span></td></tr>
+      <tr><td>입력창으로 이동</td><td><span class="kbd">Shift+Esc</span></td></tr>
+      <tr><td>마지막 답변 복사</td><td><span class="kbd">Ctrl+Shift+C</span></td></tr>
+      <tr><td>마지막 코드 블록 복사</td><td><span class="kbd">Ctrl+Shift+;</span></td></tr>
+      <tr><td>사이드바 열기/닫기</td><td><span class="kbd">Ctrl+Shift+S</span></td></tr>
+      <tr><td>테마 바꾸기 (다크→화이트→시스템)</td><td><span class="kbd">Ctrl+Shift+L</span></td></tr>
+      <tr><td>현재 대화 삭제</td><td><span class="kbd">Ctrl+Shift+Backspace</span></td></tr>
+      <tr><td>답변 생성 중지</td><td><span class="kbd">Esc</span></td></tr>
+      <tr><td>마지막 내 메시지 수정 (입력창이 비었을 때)</td><td><span class="kbd">↑</span></td></tr>
+      <tr><td>줄바꿈</td><td><span class="kbd">Shift+Enter</span></td></tr>
+      <tr><td>단축키 보기</td><td><span class="kbd">Ctrl+/</span></td></tr>
+    </table>
+    <div class="btns"><button data-close>닫기</button></div>
+  </div>
+</div>
+
 <div class="lightbox" id="lightbox"><img id="lbImg" alt=""><a id="lbDown" download>⬇ 다운로드</a></div>
+<div class="toast" id="toast"></div>
 
 <script>
 const $ = s => document.querySelector(s);
+const $$ = s => document.querySelectorAll(s);
 const pref = {
   get(k, d){ try{ const v = localStorage.getItem("gpt." + k); return v === null ? d : JSON.parse(v); }catch{ return d; } },
   set(k, v){ try{ localStorage.setItem("gpt." + k, JSON.stringify(v)); }catch{} }
@@ -225,13 +393,54 @@ async function api(url, opt = {}){
   return res.json();
 }
 
+let toastTimer = null;
+function toast(msg){
+  const t = $("#toast"); t.textContent = msg; t.classList.add("show");
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove("show"), 1600);
+}
+
+/* ================= 테마 · 글자 크기 · 전송 키 ================= */
+const THEMES = ["dark", "light", "system"];
+const THEME_LABEL = { dark: "다크", light: "화이트", system: "시스템" };
+const darkMQ = matchMedia("(prefers-color-scheme: dark)");
+
+function applyTheme(){
+  const t = pref.get("theme", "system");
+  const dark = t === "system" ? darkMQ.matches : t === "dark";
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  $("#hljsDark").disabled = !dark;
+  $("#hljsLight").disabled = dark;
+  $$("[data-theme-set]").forEach(b => b.classList.toggle("on", b.dataset.themeSet === t));
+}
+function setTheme(t){ pref.set("theme", t); applyTheme(); }
+darkMQ.addEventListener("change", () => { if(pref.get("theme", "system") === "system") applyTheme(); });
+$$("[data-theme-set]").forEach(b => b.onclick = () => setTheme(b.dataset.themeSet));
+
+function applyFont(){
+  const fs = pref.get("fontSize", 15);
+  document.documentElement.style.setProperty("--fs", fs + "px");
+  $$("#fontSeg button").forEach(b => b.classList.toggle("on", +b.dataset.fs === fs));
+}
+$$("#fontSeg button").forEach(b => b.onclick = () => { pref.set("fontSize", +b.dataset.fs); applyFont(); });
+
+function applySendMode(){
+  const mode = pref.get("sendKey", "enter");
+  $$("#sendSeg button").forEach(b => b.classList.toggle("on", b.dataset.send === mode));
+  $("#input").placeholder = mode === "enter"
+    ? "메시지 입력 · 사진을 올리고 '배경을 바다로 바꿔줘'처럼 편집 요청 (Enter 전송 · Shift+Enter 줄바꿈)"
+    : "메시지 입력 · 사진을 올리고 '배경을 바다로 바꿔줘'처럼 편집 요청 (Ctrl+Enter 전송 · Enter 줄바꿈)";
+}
+$$("#sendSeg button").forEach(b => b.onclick = () => { pref.set("sendKey", b.dataset.send); applySendMode(); });
+
 /* ================= 초기화 ================= */
 async function init(){
+  applyTheme(); applyFont(); applySendMode(); updatePersonaChip();
   try{ cfg = await api("/api/config"); }catch(e){ alert("서버 설정을 불러오지 못했습니다: " + e.message); return; }
   fillSelect("#modelSel", cfg.models, pref.get("model", cfg.default_model), cfg.default_model);
   fillSelect("#imgModelSel", cfg.image_models, pref.get("imageModel", cfg.default_image_model), cfg.default_image_model);
   $("#imgSizeSel").value = pref.get("imageSize", "auto");
   $("#memToggle").checked = pref.get("useMemory", true);
+  if(pref.get("sideCollapsed", false) && innerWidth > 800) $("#side").classList.add("collapsed");
   await loadConvs();
   if(activeId && convs.some(c => c.id === activeId)) await openConv(activeId); else { activeId = null; renderChat(); }
 }
@@ -242,32 +451,67 @@ function fillSelect(sel, list, value, fallback){
   el.value = list.includes(value) ? value : fallback;
 }
 
-/* ================= 대화 목록 ================= */
-async function loadConvs(){ convs = await api("/api/conversations"); renderList(); }
+/* ================= 대화 목록 (검색 · 고정 · 날짜별) ================= */
+let searchTimer = null;
+async function loadConvs(){
+  const qtext = $("#convSearch").value.trim();
+  convs = await api("/api/conversations" + (qtext ? "?q=" + encodeURIComponent(qtext) : ""));
+  renderList();
+}
+$("#convSearch").addEventListener("input", () => { clearTimeout(searchTimer); searchTimer = setTimeout(loadConvs, 250); });
+$("#convSearch").addEventListener("keydown", e => {
+  if(e.key === "Escape"){ e.target.value = ""; loadConvs(); $("#input").focus(); }
+  if(e.key === "Enter" && convs[0]){ openConv(convs[0].id); }
+});
+
+function dateGroup(ts){
+  const d = new Date(ts * 1000), now = new Date();
+  const day = 864e5, start = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if(d.getTime() >= start) return "오늘";
+  if(d.getTime() >= start - day) return "어제";
+  if(d.getTime() >= start - 7 * day) return "지난 7일";
+  if(d.getTime() >= start - 30 * day) return "지난 30일";
+  return "이전";
+}
 
 function renderList(){
   const list = $("#convList");
   list.innerHTML = "";
+  if(!convs.length){
+    list.innerHTML = `<div class="empty-list">${$("#convSearch").value.trim() ? "검색 결과가 없습니다." : "대화가 없습니다."}</div>`;
+    return;
+  }
+  let lastGroup = null;
   convs.forEach(c => {
+    const g = c.pinned ? "📌 고정" : dateGroup(c.updated);
+    if(g !== lastGroup){ list.insertAdjacentHTML("beforeend", `<div class="group">${g}</div>`); lastGroup = g; }
     const el = document.createElement("div");
     el.className = "conv" + (c.id === activeId ? " active" : "");
-    el.innerHTML = `<span></span><button class="ic ren" title="이름 변경">✎</button><button class="ic del" title="삭제">✕</button>`;
+    el.innerHTML = `<span></span><button class="ic pin${c.pinned ? " on" : ""}" title="${c.pinned ? "고정 해제" : "고정"}">📌</button>` +
+                   `<button class="ic ren" title="이름 변경">✎</button><button class="ic del" title="삭제">✕</button>`;
     el.querySelector("span").textContent = c.title;
+    el.title = c.title;
     el.onclick = () => { openConv(c.id); $("#side").classList.remove("open"); };
+    el.querySelector(".pin").onclick = async ev => {
+      ev.stopPropagation();
+      await api(`/api/conversations/${c.id}`, { method: "PATCH", body: JSON.stringify({ pinned: !c.pinned }) });
+      loadConvs();
+    };
     el.querySelector(".ren").onclick = async ev => {
       ev.stopPropagation();
       const t = prompt("대화 이름", c.title);
       if(t && t.trim()){ await api(`/api/conversations/${c.id}`, { method: "PATCH", body: JSON.stringify({ title: t }) }); loadConvs(); }
     };
-    el.querySelector(".del").onclick = async ev => {
-      ev.stopPropagation();
-      if(!confirm(`"${c.title}" 대화를 삭제할까요?`)) return;
-      await api(`/api/conversations/${c.id}`, { method: "DELETE" });
-      if(activeId === c.id){ activeId = null; messages = []; pref.set("active", null); renderChat(); }
-      loadConvs();
-    };
+    el.querySelector(".del").onclick = ev => { ev.stopPropagation(); deleteConv(c); };
     list.appendChild(el);
   });
+}
+
+async function deleteConv(c){
+  if(!c || !confirm(`"${c.title}" 대화를 삭제할까요?`)) return;
+  await api(`/api/conversations/${c.id}`, { method: "DELETE" });
+  if(activeId === c.id){ activeId = null; messages = []; pref.set("active", null); renderChat(); }
+  loadConvs();
 }
 
 async function openConv(id){
@@ -279,13 +523,69 @@ async function openConv(id){
   renderList(); renderChat();
 }
 
+function newChat(){
+  if(controller) return;
+  activeId = null; messages = []; pref.set("active", null);
+  renderList(); renderChat(); $("#input").focus(); $("#side").classList.remove("open");
+}
+
+/* ================= 토큰 예측치 ================= */
+const fmtN = n => (n ?? 0).toLocaleString("ko-KR");
+const fmtCost = c => c == null ? "" : (c < 0.01 ? `$${c.toFixed(4)}` : `$${c.toFixed(3)}`);
+const usageTitle = u => `입력 ${fmtN(u.input)} (캐시 ${fmtN(u.cached)}) / 출력 ${fmtN(u.output)} (추론 ${fmtN(u.reasoning)})`;
+const fmtTime = ts => {
+  if(!ts) return "";
+  const d = new Date(ts * 1000), today = new Date().toDateString() === d.toDateString();
+  return today ? d.toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" })
+               : d.toLocaleString("ko-KR", { month: "numeric", day: "numeric", hour: "numeric", minute: "2-digit" });
+};
+
+function updateMeterTotals(){
+  const used = messages.filter(m => m.meta?.usage).map(m => m.meta.usage);
+  const last = used.at(-1);
+  $("#mLast").textContent = last ? fmtN(last.input + last.output) : "-";
+  $("#mLastSub").textContent = last ? `입력 ${fmtN(last.input)} · 출력 ${fmtN(last.output)}${last.cost != null ? " · " + fmtCost(last.cost) : ""}` : " ";
+  const sum = used.reduce((a, u) => ({ input: a.input + u.input, output: a.output + u.output,
+    cost: (a.cost == null || u.cost == null) ? null : a.cost + u.cost }), { input: 0, output: 0, cost: 0 });
+  $("#mTotal").textContent = used.length ? fmtN(sum.input + sum.output) : "-";
+  $("#mTotalSub").textContent = used.length ? `응답 ${used.length}회${sum.cost != null ? " · " + fmtCost(sum.cost) : ""}` : " ";
+}
+
+let estTimer = null, estCtrl = null;
+function scheduleEstimate(delay = 900){
+  clearTimeout(estTimer);
+  estTimer = setTimeout(runEstimate, delay);
+}
+async function runEstimate(){
+  if(controller || !cfg) return;                       // 답변 생성 중에는 계산하지 않음
+  estCtrl?.abort(); estCtrl = new AbortController();
+  $("#mMethod").textContent = "계산 중…";
+  try{
+    const r = await api("/api/estimate", { method: "POST", signal: estCtrl.signal, body: JSON.stringify({
+      conv_id: activeId, text: $("#input").value, images: attachments,
+      model: $("#modelSel").value, image_model: $("#imgModelSel").value, image_size: $("#imgSizeSel").value,
+      system: currentSystem(), use_memory: $("#memToggle").checked
+    })});
+    const approx = r.method !== "api";
+    $("#mNext").innerHTML = `<span class="${approx ? "approx" : ""}">${approx ? "≈" : ""}${fmtN(r.input_tokens)}</span>`;
+    $("#mNextSub").textContent = r.cost != null ? `예상 ${fmtCost(r.cost)} + 출력분` : "단가 미등록 모델";
+    $("#mMethod").textContent = approx ? "어림값" : "API 계산";
+  }catch(e){
+    if(e.name === "AbortError") return;
+    $("#mMethod").textContent = "계산 실패";
+  }
+}
+
 /* ================= 메시지 렌더링 ================= */
 function renderChat(){
+  updateMeterTotals(); scheduleEstimate(300);
   const inner = $("#inner");
   if(!messages.length){
     inner.innerHTML = `<div class="empty"><h1>무엇을 도와드릴까요?</h1>
       <div>질문하기 · 이미지 만들기 · 사진 올려서 편집하기</div>
-      <div style="font-size:13px">"기억해줘"라고 말하면 다음 대화에서도 기억합니다</div></div>`;
+      <div style="font-size:13px">"기억해줘"라고 말하면 다음 대화에서도 기억합니다</div>
+      <div class="tips"><kbd>Ctrl</kbd>+<kbd>/</kbd> 단축키 보기 · <kbd>Ctrl</kbd>+<kbd>K</kbd> 대화 검색</div></div>`;
+    updateToBottom();
     return;
   }
   inner.innerHTML = "";
@@ -302,7 +602,8 @@ function imgsEl(urls){
 }
 function imgTag(u){
   const img = document.createElement("img");
-  img.src = u; img.loading = "lazy";
+  img.src = u;
+  img.onload = () => { if(stickBottom) $("#chat").scrollTop = $("#chat").scrollHeight; updateToBottom(); };
   img.onclick = () => openLightbox(u);
   return img;
 }
@@ -310,18 +611,25 @@ function imgTag(u){
 function msgEl(m, isLast){
   const el = document.createElement("div");
   el.className = "msg " + m.role;
+  if(m.created) el.title = new Date(m.created * 1000).toLocaleString("ko-KR");
+
   if(m.role === "user"){
     if(m.images?.length) el.appendChild(imgsEl(m.images));
     if(m.content){ const b = document.createElement("div"); b.className = "bubble"; b.textContent = m.content; el.appendChild(b); }
-    // 사용자 메시지: 복사 / 다시 보내기 (첨부 이미지 포함)
+    // 사용자 메시지: 복사 / 수정 / 다시 보내기
     const ua = document.createElement("div");
     ua.className = "actions user-actions";
-    ua.innerHTML = `${m.content ? '<button data-a="copy">복사</button>' : ""}<button data-a="resend">↻ 다시 보내기</button>`;
+    ua.innerHTML = (m.created ? `<span class="meta">${fmtTime(m.created)}</span>` : "") +
+      (m.content ? '<button data-a="copy">복사</button>' : "") +
+      (m.id ? '<button data-a="edit">✎ 수정</button>' : "") +
+      '<button data-a="resend">↻ 다시 보내기</button>';
     ua.querySelector('[data-a="copy"]')?.addEventListener("click", e => copyText(m.content, e.target));
+    ua.querySelector('[data-a="edit"]')?.addEventListener("click", () => startEdit(el, m));
     ua.querySelector('[data-a="resend"]').onclick = () => send({ text: m.content || "", images: m.images || [] });
     el.appendChild(ua);
     return el;
   }
+
   const content = document.createElement("div");
   content.className = "content";
   content.innerHTML = md(m.content);
@@ -333,16 +641,45 @@ function msgEl(m, isLast){
 
   const acts = document.createElement("div");
   acts.className = "actions";
-  acts.innerHTML = `<button data-a="copy">복사</button>` +
+  acts.innerHTML = (m.content ? `<button data-a="copy">복사</button><button data-a="speak" title="소리 내어 읽기">🔊 읽기</button>` : "") +
     (isLast ? `<button data-a="regen">↻ 다시 생성</button><button data-a="cont">➜ 이어서 작성</button>` : "") +
-    (m.meta?.model ? `<button disabled style="cursor:default">${esc(m.meta.model)}</button>` : "");
-  acts.querySelector('[data-a="copy"]').onclick = e => copyText(m.content, e.target);
+    (m.meta?.model ? `<span class="meta">${esc(m.meta.model)}</span>` : "") +
+    (m.meta?.usage ? `<span class="meta" title="${esc(usageTitle(m.meta.usage))}">📊 입력 ${fmtN(m.meta.usage.input)} · 출력 ${fmtN(m.meta.usage.output)}${m.meta.usage.cost != null ? " · " + fmtCost(m.meta.usage.cost) : ""}</span>` : "") +
+    (m.created ? `<span class="meta">${fmtTime(m.created)}</span>` : "");
+  acts.querySelector('[data-a="copy"]')?.addEventListener("click", e => copyText(m.content, e.target));
+  acts.querySelector('[data-a="speak"]')?.addEventListener("click", e => speak(m.content, e.target));
   if(isLast){
     acts.querySelector('[data-a="regen"]').onclick = () => send({ regenerate: true });
     acts.querySelector('[data-a="cont"]').onclick = () => send({ text: "이어서 계속 작성해줘." });
   }
   el.appendChild(acts);
   return el;
+}
+
+/* 메시지 수정 후 다시 보내기 (그 뒤 대화는 지워짐) */
+function startEdit(el, m){
+  if(controller) return;
+  const bubble = el.querySelector(".bubble"), actions = el.querySelector(".user-actions");
+  const boxEl = document.createElement("div");
+  boxEl.className = "edit-box";
+  boxEl.innerHTML = `<textarea></textarea><div class="row-btns"><button data-a="cancel">취소</button><button class="primary" data-a="ok">보내기</button></div>`;
+  const ta = boxEl.querySelector("textarea");
+  ta.value = m.content || "";
+  bubble?.replaceWith(boxEl); if(!bubble) el.appendChild(boxEl);
+  actions.hidden = true;
+  ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+  const cancel = () => renderChat();
+  const ok = () => {
+    const text = ta.value.trim();
+    if(!text && !m.images?.length) return;
+    send({ text, images: m.images || [], editFrom: m.id });
+  };
+  boxEl.querySelector('[data-a="cancel"]').onclick = cancel;
+  boxEl.querySelector('[data-a="ok"]').onclick = ok;
+  ta.addEventListener("keydown", e => {
+    if(e.key === "Escape"){ e.stopPropagation(); cancel(); }
+    if(e.key === "Enter" && !e.shiftKey && !e.isComposing){ e.preventDefault(); ok(); }
+  });
 }
 
 function decorate(root){
@@ -358,16 +695,41 @@ function decorate(root){
 }
 
 function copyText(t, btn){
-  navigator.clipboard.writeText(t).then(() => {
+  return navigator.clipboard.writeText(t).then(() => {
+    if(!btn) return;
     const o = btn.textContent; btn.textContent = "복사됨 ✓";
     setTimeout(() => btn.textContent = o, 1200);
   });
 }
 
+/* 소리 내어 읽기 (브라우저 내장 음성 합성) */
+let speakingBtn = null;
+function speak(text, btn){
+  if(!("speechSynthesis" in window)) return toast("이 브라우저는 읽기 기능을 지원하지 않습니다.");
+  const wasMe = speakingBtn === btn;
+  speechSynthesis.cancel();
+  if(speakingBtn){ speakingBtn.textContent = "🔊 읽기"; speakingBtn.classList.remove("on"); speakingBtn = null; }
+  if(wasMe) return;                                     // 같은 버튼을 다시 누르면 정지
+  const plain = text.replace(/```[\s\S]*?```/g, " 코드 생략 ").replace(/[#*_`>|\-]/g, " ");
+  const u = new SpeechSynthesisUtterance(plain);
+  u.lang = /[가-힣]/.test(plain) ? "ko-KR" : "en-US";
+  u.onend = u.onerror = () => { if(speakingBtn === btn){ btn.textContent = "🔊 읽기"; btn.classList.remove("on"); speakingBtn = null; } };
+  speakingBtn = btn; btn.textContent = "⏹ 정지"; btn.classList.add("on");
+  speechSynthesis.speak(u);
+}
+
+/* 스크롤 · 맨 아래로 버튼 (이미지가 늦게 로드돼도 맨 아래 유지, 사용자가 위로 스크롤하면 해제) */
+let stickBottom = false;
+["wheel", "touchmove"].forEach(t => $("#chat").addEventListener(t, () => { stickBottom = isNearBottom(); }, { passive: true }));
+function isNearBottom(){ const c = $("#chat"); return c.scrollHeight - c.scrollTop - c.clientHeight < 150; }
 function scrollBottom(force){
   const chat = $("#chat");
-  if(force || chat.scrollHeight - chat.scrollTop - chat.clientHeight < 150) chat.scrollTop = chat.scrollHeight;
+  if(force || isNearBottom()){ chat.scrollTop = chat.scrollHeight; stickBottom = true; }
+  updateToBottom();
 }
+function updateToBottom(){ $("#toBottom").classList.toggle("show", !isNearBottom()); }
+$("#chat").addEventListener("scroll", updateToBottom);
+$("#toBottom").onclick = () => { const c = $("#chat"); c.scrollTo({ top: c.scrollHeight, behavior: "smooth" }); };
 
 /* ================= 전송 / 스트리밍 ================= */
 async function send(opts = {}){
@@ -376,11 +738,16 @@ async function send(opts = {}){
   const text = opts.text ?? $("#input").value.trim();
   const images = opts.images ?? (opts.text !== undefined || regenerate ? [] : [...attachments]);
   if(!regenerate && !text && !images.length) return;
+  window.speechSynthesis?.cancel();
 
   if(regenerate){
     if(messages.at(-1)?.role === "assistant") messages.pop();
   }else{
-    messages.push({ role: "user", content: text, images });
+    if(opts.editFrom){                                     // 수정: 그 메시지부터 화면에서 제거
+      const idx = messages.findIndex(x => x.id === opts.editFrom);
+      if(idx >= 0) messages = messages.slice(0, idx);
+    }
+    messages.push({ role: "user", content: text, images, created: Date.now() / 1000 });
     if(opts.text === undefined){ $("#input").value = ""; attachments = []; renderAttachments(); autoGrow(); }
   }
   renderChat();
@@ -403,11 +770,11 @@ async function send(opts = {}){
       headers: { "Content-Type": "application/json" },
       signal: controller.signal,
       body: JSON.stringify({
-        conv_id: activeId, text, images, regenerate,
+        conv_id: activeId, text, images, regenerate, edit_from: opts.editFrom || null,
         model: $("#modelSel").value,
         image_model: $("#imgModelSel").value,
         image_size: $("#imgSizeSel").value,
-        system: pref.get("system", null) ?? cfg.default_system,
+        system: currentSystem(),
         use_memory: $("#memToggle").checked
       })
     });
@@ -456,7 +823,7 @@ async function send(opts = {}){
 function setBusy(b){
   const btn = $("#sendBtn");
   btn.textContent = b ? "■" : "↑";
-  btn.title = b ? "생성 중지" : "전송";
+  btn.title = b ? "생성 중지 (Esc)" : "전송";
 }
 
 /* ================= 이미지 첨부 ================= */
@@ -485,8 +852,8 @@ function readImage(file){
 async function addFiles(files){
   for(const f of files){
     if(!f.type.startsWith("image/")) continue;
-    if(attachments.length >= 8){ alert("이미지는 최대 8장까지 첨부할 수 있습니다."); break; }
-    try{ attachments.push(await readImage(f)); }catch{ alert(`${f.name} 을(를) 읽지 못했습니다.`); }
+    if(attachments.length >= 8){ toast("이미지는 최대 8장까지 첨부할 수 있습니다."); break; }
+    try{ attachments.push(await readImage(f)); }catch{ toast(`${f.name} 을(를) 읽지 못했습니다.`); }
   }
   renderAttachments();
 }
@@ -502,6 +869,7 @@ function renderAttachments(){
     d.querySelector("button").onclick = () => { attachments.splice(i, 1); renderAttachments(); };
     list.appendChild(d);
   });
+  scheduleEstimate(300);
 }
 
 $("#attachBtn").onclick = () => $("#fileInput").click();
@@ -515,35 +883,128 @@ const box = $("#box");
 ["dragleave","drop"].forEach(t => box.addEventListener(t, e => { e.preventDefault(); box.classList.remove("drag"); }));
 box.addEventListener("drop", e => addFiles(e.dataTransfer.files));
 
+/* ================= 음성 입력 (브라우저 내장 음성 인식) ================= */
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recog = null;
+if(SR){
+  $("#micBtn").hidden = false;
+  $("#micBtn").onclick = () => {
+    if(recog){ recog.stop(); return; }
+    recog = new SR();
+    recog.lang = "ko-KR"; recog.interimResults = true; recog.continuous = true;
+    const base = $("#input").value;
+    recog.onresult = e => {
+      const said = [...e.results].map(r => r[0].transcript).join("");
+      $("#input").value = (base ? base + " " : "") + said; autoGrow();
+    };
+    recog.onerror = e => toast("음성 입력 오류: " + e.error);
+    recog.onend = () => { recog = null; $("#micBtn").classList.remove("rec"); $("#micBtn").title = "음성 입력"; scheduleEstimate(); };
+    recog.start();
+    $("#micBtn").classList.add("rec"); $("#micBtn").title = "음성 입력 중지";
+  };
+}
+
 /* ================= 입력창 / 헤더 ================= */
 function autoGrow(){ const t = $("#input"); t.style.height = "auto"; t.style.height = Math.min(t.scrollHeight, 200) + "px"; }
-$("#input").addEventListener("input", autoGrow);
+$("#input").addEventListener("input", () => { autoGrow(); scheduleEstimate(); });
 $("#input").addEventListener("keydown", e => {
-  if(e.key === "Enter" && !e.shiftKey && !e.isComposing){ e.preventDefault(); send(); }
+  if(e.isComposing) return;
+  const mode = pref.get("sendKey", "enter");
+  if(e.key === "Enter"){
+    const isSend = mode === "enter" ? !e.shiftKey && !e.ctrlKey && !e.metaKey : (e.ctrlKey || e.metaKey);
+    if(isSend){ e.preventDefault(); send(); }
+    return;
+  }
+  if(e.key === "ArrowUp" && !e.target.value){                // 빈 입력창에서 ↑ → 마지막 내 메시지 수정
+    const els = [...$$(".msg.user")];
+    const lastUser = [...messages].reverse().find(m => m.role === "user" && m.id);
+    if(lastUser && els.length){ e.preventDefault(); startEdit(els.at(-1), lastUser); }
+  }
 });
 $("#sendBtn").onclick = () => send();
-$("#newBtn").onclick = () => {
-  if(controller) return;
-  activeId = null; messages = []; pref.set("active", null);
-  renderList(); renderChat(); $("#input").focus(); $("#side").classList.remove("open");
-};
-$("#menuBtn").onclick = () => $("#side").classList.toggle("open");
-$("#modelSel").onchange = e => pref.set("model", e.target.value);
-$("#imgModelSel").onchange = e => pref.set("imageModel", e.target.value);
-$("#imgSizeSel").onchange = e => pref.set("imageSize", e.target.value);
-$("#memToggle").onchange = e => pref.set("useMemory", e.target.checked);
+$("#newBtn").onclick = newChat;
+function toggleSidebar(){
+  const side = $("#side");
+  if(innerWidth <= 800){ side.classList.toggle("open"); return; }
+  side.classList.toggle("collapsed");
+  pref.set("sideCollapsed", side.classList.contains("collapsed"));
+}
+$("#menuBtn").onclick = toggleSidebar;
+$("#modelSel").onchange = e => { pref.set("model", e.target.value); scheduleEstimate(200); };
+$("#imgModelSel").onchange = e => { pref.set("imageModel", e.target.value); scheduleEstimate(200); };
+$("#imgSizeSel").onchange = e => { pref.set("imageSize", e.target.value); scheduleEstimate(200); };
+$("#memToggle").onchange = e => { pref.set("useMemory", e.target.checked); scheduleEstimate(200); };
 
 /* ================= 모달 공통 ================= */
-document.querySelectorAll(".modal").forEach(m => {
+$$(".modal").forEach(m => {
   m.addEventListener("click", e => { if(e.target === m || e.target.hasAttribute("data-close")) m.classList.remove("open"); });
 });
+const openModal = id => { $$(".modal.open").forEach(m => m.classList.remove("open")); $(id).classList.add("open"); };
 
-/* 시스템 프롬프트 */
-$("#settingsBtn").onclick = () => { $("#sysInput").value = pref.get("system", null) ?? cfg.default_system; $("#sysModal").classList.add("open"); };
-$("#sysReset").onclick = () => { $("#sysInput").value = cfg.default_system; };
-$("#sysSave").onclick = () => { pref.set("system", $("#sysInput").value); $("#sysModal").classList.remove("open"); };
+/* ================= 페르소나 (프리셋) ================= */
+const BUILTIN_PERSONAS = [
+  { name: "코딩 도우미", prompt: "당신은 숙련된 소프트웨어 엔지니어입니다. 코드는 실행 가능한 완성본으로 주고, 핵심 이유를 짧게 설명하세요. 확실하지 않은 API는 추측하지 말고 확인이 필요하다고 말하세요." },
+  { name: "번역가", prompt: "당신은 전문 번역가입니다. 사용자가 보낸 글이 한국어면 자연스러운 영어로, 그 밖의 언어면 자연스러운 한국어로 번역하세요. 번역문만 출력하고, 필요하면 마지막에 짧은 주석을 다세요." },
+  { name: "이미지 디렉터", prompt: "당신은 일러스트·사진 디렉터입니다. 이미지 요청을 받으면 구도, 조명, 색감, 화풍을 구체적으로 정해 image_generation 도구로 만드세요. 결과 뒤에 다음에 시도해 볼 변형 아이디어를 2개 제안하세요." },
+  { name: "글쓰기 코치", prompt: "당신은 글쓰기 코치입니다. 사용자의 글을 고칠 때 원래 의도와 말투를 지키고, 고친 문장과 함께 무엇을 왜 바꿨는지 짧게 알려 주세요." },
+];
+const userPersonas = () => pref.get("personas", []);
+const currentSystem = () => pref.get("system", null) ?? cfg?.default_system ?? "";
 
-/* 메모리 관리 */
+function updatePersonaChip(){ $("#personaName").textContent = pref.get("personaName", "기본"); }
+
+function fillPersonaSel(selected){
+  const opts = [`<option value="__default">기본 (서버 설정)</option>`,
+    `<optgroup label="예시">${BUILTIN_PERSONAS.map((p, i) => `<option value="b${i}">${esc(p.name)}</option>`).join("")}</optgroup>`];
+  const mine = userPersonas();
+  if(mine.length) opts.push(`<optgroup label="내 프리셋">${mine.map((p, i) => `<option value="u${i}">${esc(p.name)}</option>`).join("")}</optgroup>`);
+  opts.push(`<option value="__custom">(직접 입력)</option>`);
+  $("#personaSel").innerHTML = opts.join("");
+  $("#personaSel").value = selected;
+  $("#personaDel").disabled = !selected.startsWith("u");
+}
+function personaBySel(v){
+  if(v === "__default") return { name: "기본", prompt: cfg.default_system };
+  if(v.startsWith("b")) return BUILTIN_PERSONAS[+v.slice(1)];
+  if(v.startsWith("u")) return userPersonas()[+v.slice(1)];
+  return null;
+}
+function openPersona(){
+  if(!cfg) return;
+  fillPersonaSel(pref.get("personaSel", "__default"));
+  $("#sysInput").value = currentSystem();
+  openModal("#sysModal");
+}
+$("#personaBtn").onclick = openPersona;
+$("#personaChip").onclick = openPersona;
+$("#personaSel").onchange = e => {
+  const p = personaBySel(e.target.value);
+  if(p) $("#sysInput").value = p.prompt;
+  $("#personaDel").disabled = !e.target.value.startsWith("u");
+};
+$("#sysInput").addEventListener("input", () => { if($("#personaSel").value !== "__custom"){ $("#personaSel").value = "__custom"; $("#personaDel").disabled = true; } });
+$("#personaSaveAs").onclick = () => {
+  const name = prompt("프리셋 이름", ""); if(!name || !name.trim()) return;
+  const list = userPersonas(); list.push({ name: name.trim(), prompt: $("#sysInput").value });
+  pref.set("personas", list); fillPersonaSel("u" + (list.length - 1)); toast(`프리셋 "${name.trim()}" 저장`);
+};
+$("#personaDel").onclick = () => {
+  const v = $("#personaSel").value; if(!v.startsWith("u")) return;
+  const list = userPersonas(); const [p] = list.splice(+v.slice(1), 1);
+  if(!confirm(`"${p.name}" 프리셋을 삭제할까요?`)) return;
+  pref.set("personas", list); fillPersonaSel("__custom");
+};
+$("#sysReset").onclick = () => { fillPersonaSel("__default"); $("#sysInput").value = cfg.default_system; };
+$("#sysSave").onclick = () => {
+  const v = $("#personaSel").value, p = personaBySel(v);
+  pref.set("system", $("#sysInput").value);
+  pref.set("personaSel", v);
+  pref.set("personaName", p ? p.name : "직접 입력");
+  updatePersonaChip(); $("#sysModal").classList.remove("open"); scheduleEstimate(200);
+  toast("페르소나를 적용했습니다");
+};
+
+/* ================= 메모리 관리 ================= */
 async function loadMemories(){
   const mems = await api("/api/memories");
   const list = $("#memList");
@@ -557,7 +1018,7 @@ async function loadMemories(){
     list.appendChild(d);
   });
 }
-$("#memoryBtn").onclick = () => { loadMemories(); $("#memModal").classList.add("open"); };
+$("#memoryBtn").onclick = () => { loadMemories(); openModal("#memModal"); };
 $("#memAdd").onclick = async () => {
   const v = $("#memInput").value.trim(); if(!v) return;
   await api("/api/memories", { method: "POST", body: JSON.stringify({ content: v }) });
@@ -569,25 +1030,79 @@ $("#memClear").onclick = async () => {
   await api("/api/memories", { method: "DELETE" }); loadMemories();
 };
 
-/* 내보내기 */
-$("#exportBtn").onclick = () => {
-  if(!messages.length) return alert("내보낼 대화가 없습니다.");
+/* ================= 설정 · 단축키 모달 ================= */
+$("#settingsBtn").onclick = () => openModal("#setModal");
+$("#keysBtn").onclick = () => openModal("#keysModal");
+
+/* ================= 내보내기 ================= */
+function download(name, text, type){
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name; a.click();
+}
+function exportName(ext){
+  const title = convs.find(c => c.id === activeId)?.title || "대화";
+  return `${title.replace(/[\\/:*?"<>|]/g, "_")}.${ext}`;
+}
+$("#exportMd").onclick = () => {
+  if(!messages.length) return toast("내보낼 대화가 없습니다.");
   const title = convs.find(c => c.id === activeId)?.title || "대화";
   const body = messages.map(m => {
     const imgs = (m.images || []).map(u => `![](${location.origin}${u})`).join("\n");
-    return `### ${m.role === "user" ? "🙋 나" : "🤖 GPT"}\n\n${m.content}${imgs ? "\n\n" + imgs : ""}`;
+    return `### ${m.role === "user" ? "🙋 나" : "🤖 GPT"}${m.created ? " · " + new Date(m.created * 1000).toLocaleString("ko-KR") : ""}\n\n${m.content}${imgs ? "\n\n" + imgs : ""}`;
   }).join("\n\n");
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([`# ${title}\n\n${body}`], { type: "text/markdown" }));
-  a.download = `${title.replace(/[\\/:*?"<>|]/g, "_")}.md`;
-  a.click();
+  download(exportName("md"), `# ${title}\n\n${body}`, "text/markdown");
+};
+$("#exportJson").onclick = () => {
+  if(!messages.length) return toast("내보낼 대화가 없습니다.");
+  const title = convs.find(c => c.id === activeId)?.title || "대화";
+  download(exportName("json"), JSON.stringify({ title, id: activeId, exported: new Date().toISOString(), messages }, null, 2), "application/json");
 };
 
-/* 이미지 크게 보기 */
+/* ================= 이미지 크게 보기 ================= */
 function openLightbox(u){ $("#lbImg").src = u; $("#lbDown").href = u; $("#lightbox").classList.add("open"); }
 $("#lightbox").onclick = e => { if(e.target.id !== "lbDown") $("#lightbox").classList.remove("open"); };
+
+/* ================= 키보드 단축키 ================= */
+function lastAssistantText(){ return [...messages].reverse().find(m => m.role === "assistant" && m.content)?.content; }
+function lastCodeBlock(){
+  const t = lastAssistantText() || "";
+  const blocks = [...t.matchAll(/```[^\n]*\n([\s\S]*?)```/g)];
+  return blocks.length ? blocks.at(-1)[1] : null;
+}
 document.addEventListener("keydown", e => {
-  if(e.key === "Escape") document.querySelectorAll(".modal.open,.lightbox.open").forEach(m => m.classList.remove("open"));
+  const mod = e.ctrlKey || e.metaKey;
+  if(e.key === "Escape"){
+    const opened = $$(".modal.open,.lightbox.open");
+    if(opened.length){ opened.forEach(m => m.classList.remove("open")); return; }
+    if(e.shiftKey){ e.preventDefault(); $("#input").focus(); return; }
+    if(controller){ controller.abort(); return; }
+    return;
+  }
+  if(mod && !e.shiftKey && e.key.toLowerCase() === "k"){ e.preventDefault(); $("#side").classList.remove("collapsed"); $("#convSearch").focus(); $("#convSearch").select(); return; }
+  if(mod && (e.key === "/" || e.code === "Slash")){ e.preventDefault(); openModal("#keysModal"); return; }
+  if(!(mod && e.shiftKey)) return;
+  switch(e.code){
+    case "KeyO": e.preventDefault(); newChat(); break;
+    case "KeyS": e.preventDefault(); toggleSidebar(); break;
+    case "KeyL": {
+      e.preventDefault();
+      const next = THEMES[(THEMES.indexOf(pref.get("theme", "system")) + 1) % THEMES.length];
+      setTheme(next); toast(`테마: ${THEME_LABEL[next]}`); break;
+    }
+    case "KeyC": {
+      const t = lastAssistantText();
+      if(t){ e.preventDefault(); copyText(t).then(() => toast("마지막 답변을 복사했습니다")); }
+      break;
+    }
+    case "Semicolon": {
+      e.preventDefault();
+      const code = lastCodeBlock();
+      code ? copyText(code).then(() => toast("마지막 코드 블록을 복사했습니다")) : toast("복사할 코드 블록이 없습니다");
+      break;
+    }
+    case "Backspace": e.preventDefault(); deleteConv(convs.find(c => c.id === activeId)); break;
+  }
 });
 
 init();
